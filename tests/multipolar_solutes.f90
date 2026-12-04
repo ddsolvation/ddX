@@ -14,7 +14,7 @@ real(dp) :: x(natoms), y(natoms), z(natoms)
 integer :: info, nproc = 1
 real(dp), allocatable :: multipoles(:, :)
 real(dp) :: diff
-real(dp), parameter :: threshold = 1e-10
+real(dp), parameter :: threshold = 1e-10, force_threshold = 1e-7
 
 ! We manually specify two benzene molecules 20 A apart
 
@@ -185,10 +185,14 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     real(dp), intent(in) :: multipoles((mmax+1)**2, nm)
     real(dp), intent(in) :: threshold
     type(ddx_error_type), intent(inout) :: ddx_error
+    type(ddx_state_type) :: state
+    real(dp) :: ene_1, ene_2
     real(dp), allocatable :: phi_nofmm(:), phi_fmm(:), e_nofmm(:, :), &
         & e_fmm(:, :), e_num(:, :), g_nofmm(:, :, :), g_fmm(:, :, :), &
-        & g_num(:, :, :)
+        & g_num(:, :, :), zeta(:), adj_phi(:, :), force(:, :), &
+        & num_force(:, :)
     integer :: info
+    real(dp), external :: ddot
 
     ! Allocate the electrostatic properties arrays
 
@@ -292,10 +296,68 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     if (diff .ge. threshold) &
         & call test_error("The analytical field gradient does not match the numerical field gradient")
 
-    ! Deallocate everything
+    ! We check if the electrostatic interaction between some charges
+    ! at the lebedev points and some multipoles is the same regardless if
+    ! we use the potential or its adjoint. With and without FMM
+    allocate(zeta(nofmm % constants % ncav), &
+        & adj_phi((mmax+1)**2, nofmm % params % nsph), stat=info)
+    if (info .ne. 0) &
+        & call test_error("Allocation failed in test_multipolar_solutes")
+    call random_number(zeta)
 
+    call build_adj_phi(nofmm % params, nofmm % constants, nofmm % workspace, &
+        & zeta, mmax, adj_phi, ddx_error)
+    ene_1 = 0.5d0*dot_product(zeta, phi_nofmm)
+    ene_2 = 0.5d0*ddot((mmax+1)**2*nofmm % params % nsph, adj_phi, 1, &
+        & multipoles, 1)
+    if (abs(ene_1 - ene_2).gt.threshold) &
+        & call test_error("Electrostatic properties do not match their adjoint")
+
+    call build_adj_phi(fmm % params, fmm % constants, fmm % workspace, &
+        & zeta, mmax, adj_phi, ddx_error)
+    ene_1 = 0.5d0*dot_product(zeta, phi_fmm)
+    ene_2 = 0.5d0*ddot((mmax+1)**2*fmm % params % nsph, adj_phi, 1, &
+        & multipoles, 1)
+    if (abs(ene_1 - ene_2).gt.threshold) &
+        & call test_error("Electrostatic properties do not match their adjoint")
+
+    ! Check grad_phi against a finite difference of the interaction energy
+    ! with and without FMM
+    allocate(num_force(3, nm), force(3, nm), stat=info)
+    if (info .ne. 0) &
+        & call test_error("Allocation failed in test_multipolar_solutes")
+    call allocate_state(nofmm % params, nofmm % constants, state, ddx_error)
+    call check_error(ddx_error)
+
+    call numerical_grad_interaction_energy(zeta, multipoles, &
+        & nofmm % params % csph, mmax, nm, nofmm % constants % ccav, &
+        & nofmm % constants % ncav, num_force, ddx_error)
+
+    ! grad_phi reads the charges from state % zeta and accumulates into force
+    state % zeta = zeta
+    force = 0.0d0
+    call grad_phi(nofmm % params, nofmm % constants, nofmm % workspace, &
+        & state, mmax, multipoles, force, ddx_error)
+    force = -force
+    diff = norm_inf_2d(3, nm, force, num_force)
+    if (diff .ge. force_threshold) &
+        & call test_error("grad_phi does not match the numerical derivative (no FMM)")
+
+    state % zeta = zeta
+    force = 0.0d0
+    call grad_phi(fmm % params, fmm % constants, fmm % workspace, &
+        & state, mmax, multipoles, force, ddx_error)
+    force = -force
+    diff = norm_inf_2d(3, nm, force, num_force)
+    if (diff .ge. force_threshold) &
+        & call test_error("grad_phi does not match the numerical derivative (FMM)")
+
+    call deallocate_state(state, ddx_error)
+    call check_error(ddx_error)
+
+    ! Deallocate everything
     deallocate(phi_nofmm, phi_fmm, e_nofmm, e_fmm, e_num, g_nofmm, &
-        & g_fmm, g_num, stat=info)
+        & g_fmm, g_num, zeta, adj_phi, num_force, force, stat=info)
     if (info .ne. 0) &
         & call test_error("Deallocation failed in test_multipolar_solutes")
 
@@ -427,5 +489,40 @@ subroutine numerical_field_gradient(multipoles, cm, mmax, nm, coordinates, &
     num_field_gradient(3, :, :) = - (e_plus - e_minus)/(2.0d0*delta)
 
 end subroutine numerical_field_gradient
+
+subroutine numerical_grad_interaction_energy(zeta, multipoles, cm, mmax, nm, &
+        & ccav, ncav, num_force, ddx_error)
+    implicit none
+    integer, intent(in) :: mmax, nm, ncav
+    real(dp), intent(in) :: zeta(ncav), cm(3, nm), ccav(3, ncav), &
+        & multipoles((mmax + 1)**2, nm)
+    real(dp), intent(out) :: num_force(3, nm)
+    type(ddx_error_type), intent(inout) :: ddx_error
+
+    real(dp) :: cm_local(3, 1), adj_plus((mmax + 1)**2, 1), &
+        & adj_minus((mmax + 1)**2, 1), e_plus, e_minus
+    real(dp), parameter :: delta = 1d-5
+    real(dp), external :: ddot
+    integer :: im, k
+
+    do im = 1, nm
+        do k = 1, 3
+            cm_local(:, 1) = cm(:, im)
+            cm_local(k, 1) = cm(k, im) + delta
+            call build_adj_phi_dense(zeta, ccav, ncav, cm_local, mmax, 1, &
+                & adj_plus, ddx_error)
+            e_plus = 0.5d0*ddot((mmax + 1)**2, adj_plus, 1, &
+                & multipoles(:, im), 1)
+
+            cm_local(k, 1) = cm(k, im) - delta
+            call build_adj_phi_dense(zeta, ccav, ncav, cm_local, mmax, 1, &
+                & adj_minus, ddx_error)
+            e_minus = 0.5d0*ddot((mmax + 1)**2, adj_minus, 1, &
+                & multipoles(:, im), 1)
+
+            num_force(k, im) = (e_plus - e_minus)/(2.0d0*delta)
+        end do
+    end do
+end subroutine numerical_grad_interaction_energy
 
 end program test_multipolar_solutes
