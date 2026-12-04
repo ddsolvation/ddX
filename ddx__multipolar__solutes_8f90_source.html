@@ -981,7 +981,7 @@ $(document).ready(function(){initNavTree('ddx__multipolar__solutes_8f90_source.h
 <div class="line"><a id="l01088" name="l01088"></a><span class="lineno"> 1088</span>    <span class="keywordflow">do</span> im = 1, params % nsph</div>
 <div class="line"><a id="l01089" name="l01089"></a><span class="lineno"> 1089</span>        <span class="keywordflow">do</span> l = 1, mmax + 1</div>
 <div class="line"><a id="l01090" name="l01090"></a><span class="lineno"> 1090</span>            ind = l*l + l + 1</div>
-<div class="line"><a id="l01091" name="l01091"></a><span class="lineno"> 1091</span>            fac = (-one)**(l+1)</div>
+<div class="line"><a id="l01091" name="l01091"></a><span class="lineno"> 1091</span>            fac = -one</div>
 <div class="line"><a id="l01092" name="l01092"></a><span class="lineno"> 1092</span>            <span class="keywordflow">do</span> m = -l, l</div>
 <div class="line"><a id="l01093" name="l01093"></a><span class="lineno"> 1093</span>                lm = ind + m</div>
 <div class="line"><a id="l01094" name="l01094"></a><span class="lineno"> 1094</span>                forces(1, im) = forces(1, im) &amp;</div>
@@ -1045,7 +1045,7 @@ $(document).ready(function(){initNavTree('ddx__multipolar__solutes_8f90_source.h
 <div class="line"><a id="l01178" name="l01178"></a><span class="lineno"> 1178</span>    <span class="keywordflow">do</span> im = 1, nm</div>
 <div class="line"><a id="l01179" name="l01179"></a><span class="lineno"> 1179</span>        adj_phi(:, im) = zero</div>
 <div class="line"><a id="l01180" name="l01180"></a><span class="lineno"> 1180</span>        <span class="keywordflow">do</span> icav = 1, ncav</div>
-<div class="line"><a id="l01181" name="l01181"></a><span class="lineno"> 1181</span>            c(:) = cm(:, im) - ccav(:, icav)</div>
+<div class="line"><a id="l01181" name="l01181"></a><span class="lineno"> 1181</span>            c(:) = ccav(:, icav) - cm(:, im)</div>
 <div class="line"><a id="l01182" name="l01182"></a><span class="lineno"> 1182</span>            <span class="keyword">call </span>fmm_m2p_adj_work(c, qcav(icav), one, mmax, vscales_rel, &amp;</div>
 <div class="line"><a id="l01183" name="l01183"></a><span class="lineno"> 1183</span>                &amp; one, adj_phi(:, im), work)</div>
 <div class="line"><a id="l01184" name="l01184"></a><span class="lineno"> 1184</span><span class="keywordflow">        end do</span></div>
@@ -1142,7 +1142,7 @@ $(document).ready(function(){initNavTree('ddx__multipolar__solutes_8f90_source.h
 <div class="line"><a id="l01288" name="l01288"></a><span class="lineno"> 1288</span>    <span class="keywordflow">do</span> isph = 1, params % nsph</div>
 <div class="line"><a id="l01289" name="l01289"></a><span class="lineno"> 1289</span>        <span class="keywordflow">do</span> l = 0, mmax</div>
 <div class="line"><a id="l01290" name="l01290"></a><span class="lineno"> 1290</span>           ind = l*l + l + 1</div>
-<div class="line"><a id="l01291" name="l01291"></a><span class="lineno"> 1291</span>           fac = - (-one/params % rsph(isph))**(l + 1)</div>
+<div class="line"><a id="l01291" name="l01291"></a><span class="lineno"> 1291</span>           fac = one/params % rsph(isph)**(l + 1)</div>
 <div class="line"><a id="l01292" name="l01292"></a><span class="lineno"> 1292</span>           <span class="keywordflow">do</span> m = -l, l</div>
 <div class="line"><a id="l01293" name="l01293"></a><span class="lineno"> 1293</span>               adj_phi(ind + m, isph) = fac*adj_phi(ind + m, isph)</div>
 <div class="line"><a id="l01294" name="l01294"></a><span class="lineno"> 1294</span><span class="keywordflow">           end do</span></div>
@@ -1260,7 +1260,7 @@ $(document).ready(function(){initNavTree('ddx__multipolar__solutes_8f90_source.h
 <div class="line"><a id="l01430" name="l01430"></a><span class="lineno"> 1430</span>    <span class="keywordflow">do</span> isph = 1, params % nsph</div>
 <div class="line"><a id="l01431" name="l01431"></a><span class="lineno"> 1431</span>        <span class="keywordflow">do</span> l = 2, mmax + 2</div>
 <div class="line"><a id="l01432" name="l01432"></a><span class="lineno"> 1432</span>            ind = l*l + l + 1</div>
-<div class="line"><a id="l01433" name="l01433"></a><span class="lineno"> 1433</span>            fac = -(-one)**(l+1)/2.0d0</div>
+<div class="line"><a id="l01433" name="l01433"></a><span class="lineno"> 1433</span>            fac = pt5</div>
 <div class="line"><a id="l01434" name="l01434"></a><span class="lineno"> 1434</span>            <span class="keywordflow">do</span> m = -l, l</div>
 <div class="line"><a id="l01435" name="l01435"></a><span class="lineno"> 1435</span>                lm = ind + m</div>
 <div class="line"><a id="l01436" name="l01436"></a><span class="lineno"> 1436</span>                force(1, isph) = force(1, isph) &amp;</div>
