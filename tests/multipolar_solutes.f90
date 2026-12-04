@@ -310,7 +310,7 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     ene_1 = 0.5d0*dot_product(zeta, phi_nofmm)
     ene_2 = 0.5d0*ddot((mmax+1)**2*nofmm % params % nsph, adj_phi, 1, &
         & multipoles, 1)
-    if ((ene_1 - ene_2).gt.threshold) &
+    if (abs(ene_1 - ene_2).gt.threshold) &
         & call test_error("Electrostatic properties do not match their adjoint")
 
     call build_adj_phi(fmm % params, fmm % constants, fmm % workspace, &
@@ -318,7 +318,7 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     ene_1 = 0.5d0*dot_product(zeta, phi_fmm)
     ene_2 = 0.5d0*ddot((mmax+1)**2*fmm % params % nsph, adj_phi, 1, &
         & multipoles, 1)
-    if ((ene_1 - ene_2).gt.threshold) &
+    if (abs(ene_1 - ene_2).gt.threshold) &
         & call test_error("Electrostatic properties do not match their adjoint")
 
     ! Check grad_phi against a finite difference of the interaction energy
@@ -340,7 +340,6 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
         & state, mmax, multipoles, force, ddx_error)
     force = -force
     diff = norm_inf_2d(3, nm, force, num_force)
-    write(6,*) diff
     if (diff .ge. force_threshold) &
         & call test_error("grad_phi does not match the numerical derivative (no FMM)")
 
