@@ -185,10 +185,12 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     real(dp), intent(in) :: multipoles((mmax+1)**2, nm)
     real(dp), intent(in) :: threshold
     type(ddx_error_type), intent(inout) :: ddx_error
+    real(dp) :: ene_1, ene_2
     real(dp), allocatable :: phi_nofmm(:), phi_fmm(:), e_nofmm(:, :), &
         & e_fmm(:, :), e_num(:, :), g_nofmm(:, :, :), g_fmm(:, :, :), &
-        & g_num(:, :, :)
+        & g_num(:, :, :), zeta(:), adj_phi(:, :)
     integer :: info
+    real(dp), external :: ddot
 
     ! Allocate the electrostatic properties arrays
 
@@ -292,10 +294,38 @@ subroutine test(fmm, nofmm, multipoles, mmax, nm, threshold, ddx_error)
     if (diff .ge. threshold) &
         & call test_error("The analytical field gradient does not match the numerical field gradient")
 
+    ! Lastly, we check if the electrostatic interaction between some charges
+    ! at the lebedev points and some multipoles is the same regardless if
+    ! we use the potential or its adjoint
+
+    allocate(zeta(nofmm % constants % ncav), &
+        & adj_phi((mmax+1)**2, nofmm % params % nsph), stat=info)
+    if (info .ne. 0) &
+        & call test_error("Allocation failed in test_multipolar_solutes")
+    call random_number(zeta)
+
+    ! First without FMM
+    call build_adj_phi(nofmm % params, nofmm % constants, nofmm % workspace, &
+        & zeta, mmax, adj_phi, ddx_error)
+    ene_1 = 0.5d0*dot_product(zeta, phi_nofmm)
+    ene_2 = 0.5d0*ddot((mmax+1)**2*nofmm % params % nsph, adj_phi, 1, &
+        & multipoles, 1)
+    if ((ene_1 - ene_2).gt.threshold) &
+        & call test_error("Electrostatic properties do not match their adjoint")
+
+    ! Then with the FMM
+    call build_adj_phi(fmm % params, fmm % constants, fmm % workspace, &
+        & zeta, mmax, adj_phi, ddx_error)
+    ene_1 = 0.5d0*dot_product(zeta, phi_fmm)
+    ene_2 = 0.5d0*ddot((mmax+1)**2*fmm % params % nsph, adj_phi, 1, &
+        & multipoles, 1)
+    if ((ene_1 - ene_2).gt.threshold) &
+        & call test_error("Electrostatic properties do not match their adjoint")
+
     ! Deallocate everything
 
     deallocate(phi_nofmm, phi_fmm, e_nofmm, e_fmm, e_num, g_nofmm, &
-        & g_fmm, g_num, stat=info)
+        & g_fmm, g_num, zeta, adj_phi, stat=info)
     if (info .ne. 0) &
         & call test_error("Deallocation failed in test_multipolar_solutes")
 

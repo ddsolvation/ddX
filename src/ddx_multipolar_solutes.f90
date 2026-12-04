@@ -1088,7 +1088,7 @@ subroutine grad_phi(params, constants, workspace, state, mmax, &
     do im = 1, params % nsph
         do l = 1, mmax + 1
             ind = l*l + l + 1
-            fac = (-one)**(l+1)
+            fac = -one
             do m = -l, l
                 lm = ind + m
                 forces(1, im) = forces(1, im) &
@@ -1178,7 +1178,7 @@ subroutine build_adj_phi_dense(qcav, ccav, ncav, cm, mmax, nm, adj_phi, &
     do im = 1, nm
         adj_phi(:, im) = zero
         do icav = 1, ncav
-            c(:) = cm(:, im) - ccav(:, icav)
+            c(:) = ccav(:, icav) - cm(:, im)
             call fmm_m2p_adj_work(c, qcav(icav), one, mmax, vscales_rel, &
                 & one, adj_phi(:, im), work)
         end do
@@ -1288,7 +1288,7 @@ subroutine build_adj_phi_fmm(params, constants, workspace, charges, mmax, &
     do isph = 1, params % nsph
         do l = 0, mmax
            ind = l*l + l + 1
-           fac = - (-one/params % rsph(isph))**(l + 1)
+           fac = one/params % rsph(isph)**(l + 1)
            do m = -l, l
                adj_phi(ind + m, isph) = fac*adj_phi(ind + m, isph)
            end do
@@ -1430,7 +1430,7 @@ subroutine grad_e(params, constants, workspace, state, mmax, &
     do isph = 1, params % nsph
         do l = 2, mmax + 2
             ind = l*l + l + 1
-            fac = -(-one)**(l+1)/2.0d0
+            fac = pt5
             do m = -l, l
                 lm = ind + m
                 force(1, isph) = force(1, isph) &
