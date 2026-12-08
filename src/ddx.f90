@@ -8,6 +8,8 @@ use ddx_pcm
 use ddx_lpb
 
 use ddx_defaults
+use ddx_multipolar_solutes
+use ddx_esp
 implicit none
 
 contains

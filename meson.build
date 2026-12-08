@@ -110,7 +110,8 @@ ddx_library = library(
     'src/ddx_legacy.f90',
     'src/ddx_solvers.f90',
     'src/ddx_input.f90',
-    'src/ddx_defaults.f90'
+    'src/ddx_defaults.f90',
+    'src/esp.f90'
   ],
   version: meson.project_version(),
   dependencies: lib_deps,

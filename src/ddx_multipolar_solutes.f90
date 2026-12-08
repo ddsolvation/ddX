@@ -400,6 +400,9 @@ subroutine build_phi_dense(multipoles, cm, mmax, nm, phi_cav, ccav, ncav, &
     end if
     call ylmscale(mmax, vscales, v4pi2lp1, vscales_rel)
 
+    !$omp parallel do default(none) private(icav,v,im,c) shared(ncav, &
+    !$omp nm,ccav,cm,mmax,vscales_rel,multipoles,phi_cav) &
+    !$omp schedule(static,64)
     do icav = 1, ncav
         v = zero
         do im = 1, nm
@@ -1134,7 +1137,8 @@ subroutine build_adj_phi(params, constants, workspace, charges, mmax, &
     real(dp), intent(out) :: adj_phi((mmax + 1)**2, params % nsph)
     if (params % fmm .eq. 0) then
         call build_adj_phi_dense(charges, constants % ccav, constants % ncav, &
-            & params % csph, mmax, params % nsph, adj_phi, ddx_error)
+            & params % csph, mmax, params % nsph, adj_phi, params%nproc, &
+            & ddx_error)
     else if (params % fmm .eq. 1) then
         call build_adj_phi_fmm(params, constants, workspace, charges, mmax, &
             & adj_phi, ddx_error)
@@ -1151,36 +1155,42 @@ end subroutine build_adj_phi
 !! @param[in] cm: coordinates of the multipoles, size(3,nm)
 !! @param[in] mmax: maximum angular momentum of the multipoles
 !! @param[in] nm: number of multipoles
+!! @param[in] nproc: available processors
 !! @param[out] adj_phi: adjoint potential, size((mmax+1)**2,nm)
 !! @param[inout] ddx_error: ddX error
 !!
 subroutine build_adj_phi_dense(qcav, ccav, ncav, cm, mmax, nm, adj_phi, &
-        & ddx_error)
+        & nproc, ddx_error)
     implicit none
-    integer, intent (in) :: ncav, mmax, nm
+    integer, intent (in) :: ncav, mmax, nm, nproc
     real(dp), intent(in) :: qcav(ncav), ccav(3, ncav), cm(3, nm)
     real(dp), intent(out) :: adj_phi((mmax + 1)**2, nm)
     type(ddx_error_type), intent(inout) :: ddx_error
     ! local variables
-    integer :: icav, im, info
+    integer :: icav, im, info, iproc
     real(dp) :: c(3)
     real(dp), allocatable :: vscales(:), vscales_rel(:), v4pi2lp1(:), &
-        & work(:)
+        & work(:,:)
 
-    allocate(vscales((mmax + 1)**2), vscales_rel((mmax + 1)**2), &
-        & v4pi2lp1(mmax + 1), work((mmax + 1)**2 + 3*mmax), stat=info)
+    allocate(vscales((mmax+1)**2), vscales_rel((mmax+1)**2), &
+        & v4pi2lp1(mmax+1), work((mmax+1)**2+3*mmax,nproc), &
+        & stat=info)
     if (info .ne. 0) then
         call update_error(ddx_error, 'Allocation failed in build_adj_phi_dense!')
         return
     end if
     call ylmscale(mmax, vscales, v4pi2lp1, vscales_rel)
 
+    !$omp parallel do default(none) private(im,iproc,icav,c) &
+    !$omp shared(nm,adj_phi,ncav,ccav,cm,qcav,mmax,vscales_rel,work) &
+    !$omp schedule(static,1)
     do im = 1, nm
+        iproc = omp_get_thread_num() + 1
         adj_phi(:, im) = zero
         do icav = 1, ncav
             c(:) = ccav(:, icav) - cm(:, im)
             call fmm_m2p_adj_work(c, qcav(icav), one, mmax, vscales_rel, &
-                & one, adj_phi(:, im), work)
+                & one, adj_phi(:, im), work(:, iproc))
         end do
     end do
 

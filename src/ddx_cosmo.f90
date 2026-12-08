@@ -13,7 +13,6 @@
 module ddx_cosmo
 ! Get ddx-operators
 use ddx_operators
-use ddx_multipolar_solutes
 implicit none
 
 !> @defgroup Fortran_interface_ddcosmo Fortran interface: ddcosmo

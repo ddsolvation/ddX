@@ -1084,4 +1084,69 @@ subroutine ddx_multipole_force_terms(c_ddx, c_state, nsph, nmultipoles, multipol
         & multipoles, forces, ddx_error)
 end
 
+!> Temporary esp stuff
+
+subroutine ddx_build_adj_phi(c_ddx, ncav, nmultipoles, nsph, charges, &
+        & adj_phi, c_error) bind(C)
+    implicit none
+    type(c_ptr), intent(in), value :: c_ddx, c_error
+    integer(c_int), intent(in), value :: ncav, nmultipoles, nsph
+    real(c_double), intent(in) :: charges(ncav)
+    real(c_double), intent(out) :: adj_phi(nmultipoles, nsph)
+
+    type(ddx_setup_type), pointer :: ddx_model
+    type(ddx_error_type), pointer :: ddx_error
+    integer :: mmax
+
+    call c_f_pointer(c_ddx, ddx_model)
+    call c_f_pointer(c_error, ddx_error)
+    mmax = int(sqrt(dble(nmultipoles)) - 1d0)
+
+    call build_adj_phi(ddx_model%params, ddx_model%constants, &
+        & ddx_model%workspace, charges, mmax, adj_phi, ddx_error)
+
+end
+
+subroutine ddx_esp_matvec(c_ddx, nmultipoles, nsph, x, y, eps, c_error) bind(C)
+    implicit none
+    type(c_ptr), intent(in), value :: c_ddx, c_error
+    integer(c_int), intent(in), value :: nmultipoles, nsph
+    real(c_double), intent(in) :: x(nmultipoles, nsph)
+    real(c_double), intent(out) :: y(nmultipoles, nsph)
+    real(c_double), intent(in), value :: eps
+
+    type(ddx_setup_type), pointer :: ddx_model
+    type(ddx_error_type), pointer :: ddx_error
+    integer :: mmax
+
+    call c_f_pointer(c_ddx, ddx_model)
+    call c_f_pointer(c_error, ddx_error)
+    mmax = int(sqrt(dble(nmultipoles)) - 1d0)
+
+    call esp_matvec(ddx_model%params, ddx_model%constants, &
+        & ddx_model%workspace, x, y, mmax, eps, ddx_error)
+
+end
+
+subroutine ddx_esp_prec(c_ddx, nmultipoles, nsph, x, y, eps, rebuild, c_error) bind(C)
+    implicit none
+    type(c_ptr), intent(in), value :: c_ddx, c_error
+    integer(c_int), intent(in), value :: nmultipoles, nsph, rebuild
+    real(c_double), intent(in) :: x(nmultipoles, nsph)
+    real(c_double), intent(out) :: y(nmultipoles, nsph)
+    real(c_double), intent(in), value :: eps
+
+    type(ddx_setup_type), pointer :: ddx_model
+    type(ddx_error_type), pointer :: ddx_error
+    integer :: mmax
+
+    call c_f_pointer(c_ddx, ddx_model)
+    call c_f_pointer(c_error, ddx_error)
+    mmax = int(sqrt(dble(nmultipoles)) - 1d0)
+
+    call esp_prec(ddx_model%params, ddx_model%constants, &
+        & ddx_model%workspace, x, y, mmax, eps, rebuild, ddx_error)
+
+end
+
 end

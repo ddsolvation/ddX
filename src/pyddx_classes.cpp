@@ -611,6 +611,57 @@ array_f_t multipole_psi(std::shared_ptr<Model> model, array_f_t multipoles) {
   return psi;
 }
 
+array_f_t build_adj_phi(std::shared_ptr<Model> model, array_f_t charges, int mmax) {
+  if (charges.ndim() != 1 || charges.shape(0) != model->n_cav()) {
+    throw py::value_error("'charges' should be an (n_cav) sized array");
+  }
+  if (mmax < 0) {
+    throw py::value_error("'mmax' should be greater equal than 0");
+  }
+
+  int nmultipoles = (mmax + 1)*(mmax + 1);
+  array_f_t adj_phi({nmultipoles, model->n_spheres()});
+  ddx_build_adj_phi(model->holder(), model->n_cav(), adj_phi.shape(0),
+                    adj_phi.shape(1), charges.data(), adj_phi.mutable_data(),
+                    model->error());
+  model->throw_if_error();
+  return adj_phi;
+}
+
+array_f_t esp_matvec(std::shared_ptr<Model> model, array_f_t x, double eps) {
+  if (x.ndim() != 2 || x.shape(1) != model->n_spheres()) {
+    throw py::value_error("'x' should be an ((mmax+1)**2, n_spheres) sized array");
+  }
+  if (eps < 0.0) {
+    throw py::value_error("'eps' should be positive");
+  }
+
+  int nmultipoles = x.shape(0);
+  array_f_t y({nmultipoles, model->n_spheres()});
+  ddx_esp_matvec(model->holder(), x.shape(0),
+                 x.shape(1), x.data(), y.mutable_data(), eps,
+                 model->error());
+  model->throw_if_error();
+  return y;
+}
+
+array_f_t esp_prec(std::shared_ptr<Model> model, array_f_t x, double eps, int rebuild) {
+  if (x.ndim() != 2 || x.shape(1) != model->n_spheres()) {
+    throw py::value_error("'x' should be an ((mmax+1)**2, n_spheres) sized array");
+  }
+  if (eps < 0.0) {
+    throw py::value_error("'eps' should be positive");
+  }
+
+  int nmultipoles = x.shape(0);
+  array_f_t y({nmultipoles, model->n_spheres()});
+  ddx_esp_prec(model->holder(), x.shape(0),
+                 x.shape(1), x.data(), y.mutable_data(), eps, rebuild,
+                 model->error());
+  model->throw_if_error();
+  return y;
+}
+
 //
 // Python export
 //
@@ -719,6 +770,15 @@ void export_pyddx_classes(py::module& m) {
              "Return the solute contribution to psi generated from a distribution "
              "of multipoles on the cavity centres.",
              "multipoles"_a)
+        .def("build_adj_phi", &build_adj_phi,
+             "Return the adjoint of the multipole electrostatics",
+             "charges"_a, "mmax"_a)
+        .def("esp_matvec", &esp_matvec,
+             "Do a matvec product for the ESP method.",
+             "x"_a, "eps"_a = 1e-4)
+        .def("esp_prec", &esp_prec,
+             "Apply the inverse block preconditioner for the ESP method.",
+             "x"_a, "eps"_a = 1e-4, "rebuild"_a = 1)
         ;
 
   py::class_<State, std::shared_ptr<State>>(

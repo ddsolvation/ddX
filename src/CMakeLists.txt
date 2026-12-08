@@ -19,6 +19,7 @@ set(SRC
     ddx_input.f90
     ddx_legacy.f90
     ddx_multipolar_solutes.f90
+    ddx_esp.f90
     llgnew.f
     cbessel.f90
     ddx_cinterface.f90

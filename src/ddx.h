@@ -633,6 +633,16 @@ void ddx_multipole_force_terms(const void* ddx, void* state, int nsph,
 ///@}
 ///@}
 
+void ddx_build_adj_phi(const void* ddx, int ncav, int nmultipoles, int nsph,
+                       const double* charges, double* adj_phi, void* error);
+
+void ddx_esp_matvec(const void* ddx, int nmultipoles, int nsph,
+                    const double* x, double* y, double eps, void* error);
+
+void ddx_esp_prec(const void* ddx, int nmultipoles, int nsph,
+                  const double* x, double* y, double eps, int rebuild,
+                  void* error);
+
 #ifdef __cplusplus
 }
 #endif
