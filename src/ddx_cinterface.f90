@@ -1150,13 +1150,13 @@ subroutine ddx_esp_prec(c_ddx, nmultipoles, nsph, x, y, eps, rebuild, c_error) b
 end
 
 subroutine ddx_esp_fit(c_ddx, nmultipoles, nsph, ncav, phi_cav, &
-        & multipoles, eps, prec, c_error) bind(C)
+        & multipoles, eps, prec, tol, c_error) bind(C)
     implicit none
     type(c_ptr), intent(in), value :: c_ddx, c_error
     integer(c_int), intent(in), value :: nmultipoles, nsph, ncav, prec
     real(c_double), intent(in) :: phi_cav(ncav)
     real(c_double), intent(out) :: multipoles(nmultipoles, nsph)
-    real(c_double), intent(in), value :: eps
+    real(c_double), intent(in), value :: eps, tol
 
     type(ddx_setup_type), pointer :: ddx_model
     type(ddx_error_type), pointer :: ddx_error
@@ -1168,7 +1168,7 @@ subroutine ddx_esp_fit(c_ddx, nmultipoles, nsph, ncav, phi_cav, &
 
     call esp_fit(ddx_model%params, ddx_model%constants, &
         & ddx_model%workspace, multipoles, mmax, phi_cav, eps, &
-        & ddx_error)
+        & prec, tol, ddx_error)
 
 end
 

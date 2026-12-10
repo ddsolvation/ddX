@@ -663,7 +663,7 @@ array_f_t esp_prec(std::shared_ptr<Model> model, array_f_t x, double eps, int re
 }
 
 array_f_t esp_fit(std::shared_ptr<Model> model, array_f_t phi_cav, int mmax,
-                  double eps, int prec) {
+                  double eps, int prec, double tol) {
   if (phi_cav.ndim() != 1 || phi_cav.shape(0) != model->n_cav()) {
     throw py::value_error("'phi_cav' should an (n_cav) sized array");
   }
@@ -678,7 +678,7 @@ array_f_t esp_fit(std::shared_ptr<Model> model, array_f_t phi_cav, int mmax,
   array_f_t multipoles({nmultipoles, model->n_spheres()});
   ddx_esp_fit(model->holder(), nmultipoles,
               multipoles.shape(1), phi_cav.shape(0), phi_cav.data(),
-              multipoles.mutable_data(), eps, prec,
+              multipoles.mutable_data(), eps, prec, tol,
               model->error());
   model->throw_if_error();
   return multipoles;
@@ -803,7 +803,7 @@ void export_pyddx_classes(py::module& m) {
              "x"_a, "eps"_a = 1e-4, "rebuild"_a = 1)
         .def("esp_fit", &esp_fit,
              "Fit a set of ESP multipoles",
-             "phi_cav"_a, "mmax"_a = 0, "eps"_a = 1e-2, "prec"_a = 0)
+             "phi_cav"_a, "mmax"_a = 0, "eps"_a=1e-2, "prec"_a=0, "tol"_a=1e-5)
 
         ;
 

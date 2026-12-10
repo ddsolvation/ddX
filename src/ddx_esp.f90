@@ -45,21 +45,24 @@ end interface
 contains
 
 subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
-        & phi_cav, eps, ddx_error)
+        & phi_cav, eps, prec, tol, ddx_error)
     implicit none
     type(ddx_params_type), intent(in) :: params
     type(ddx_constants_type), intent(in) :: constants
     type(ddx_workspace_type), intent(inout) :: workspace
     integer, intent(in) :: mmax
     real(dp), intent(out) :: multipoles((mmax+1)**2, params%nsph)
-    real(dp), intent(in) :: phi_cav(constants % ncav), eps
+    real(dp), intent(in) :: phi_cav(constants % ncav), eps, tol
+    integer, intent(in) :: prec
     type(ddx_error_type), intent(inout) :: ddx_error
 
     type(ddx_solver_context_type) :: context
+    logical :: do_prec
     real(dp), allocatable :: tmp_cav(:), rhs(:,:)
     integer :: info, icav, nbasis, n
-    real(dp), parameter :: tol = 1e-5
+    integer, parameter :: maxiter = 500
 
+    do_prec = prec.eq.1
     nbasis = (mmax+1)**2
     n = nbasis * params % nsph
 
@@ -71,23 +74,33 @@ subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
         return
     end if
 
+    ! assemble the RHS
     do icav = 1, constants % ncav
         tmp_cav(icav) = constants % ui_cav(icav) * phi_cav(icav)
     end do
-
     call build_adj_phi(params, constants, workspace, tmp_cav, &
         & mmax, rhs, ddx_error)
 
+    ! set up for solving the linear system
     context % params = params
     context % constants = constants
     context % workspace = workspace
     context % mmax = mmax
     context % eps = eps
-
     multipoles(:,:) = zero
 
-    call conjugate_gradient(esp_matvec_wrapper, context, n, &
-        & multipoles, rhs, tol, ddx_error) !, esp_prec_wrapper) !TODO
+    ! solve the linear system
+    if (do_prec) then
+        ! TODO: the preconditioner is global and it is never rebuilt
+        ! in the call to esp_prec, so we need to build it before
+        call esp_prec_build(params, constants, workspace, mmax, eps, &
+            & ddx_error)
+        call conjugate_gradient(esp_matvec_wrapper, context, n, &
+            & multipoles, rhs, tol, maxiter, ddx_error, esp_prec_wrapper)
+    else
+        call conjugate_gradient(esp_matvec_wrapper, context, n, &
+            & multipoles, rhs, tol, maxiter, ddx_error)
+    end if
 
     deallocate(tmp_cav, rhs, stat=info)
     if (info .ne. 0) then
@@ -246,7 +259,6 @@ subroutine esp_matvec_wrapper(context, n, x, y, ddx_error)
     real(dp), intent(out), target :: y(n)
     type(ddx_error_type), intent(inout) :: ddx_error
 
-    !real(dp), pointer :: x_rank2(:,:), y_rank2(:,:)
     integer :: nsph, nbasis
 
     nbasis = (context%mmax+1)**2
@@ -257,9 +269,6 @@ subroutine esp_matvec_wrapper(context, n, x, y, ddx_error)
             & "Inconsistent sizes in esp_matvec_wrapper")
         return
     end if
-
-    !x_rank2(1:nbasis,1:nsph) => x(1:n)
-    !y_rank2(1:nbasis,1:nsph) => y(1:n)
 
     call esp_matvec(context%params, context%constants, &
         & context%workspace, x, y, context%mmax, &
@@ -317,6 +326,32 @@ subroutine esp_matvec(params, constants, workspace, &
 
 end subroutine esp_matvec
 
+subroutine esp_prec_wrapper(context, n, x, y, ddx_error)
+    implicit none
+    type(ddx_solver_context_type), intent(inout) :: context
+    integer, intent(in) :: n
+    real(dp), intent(in), target :: x(n)
+    real(dp), intent(out), target :: y(n)
+    type(ddx_error_type), intent(inout) :: ddx_error
+
+    integer :: nsph, nbasis
+    integer, parameter :: rebuild = 0
+
+    nbasis = (context%mmax+1)**2
+    nsph = context%params%nsph
+
+    if (n.ne.nbasis*nsph) then
+        call update_error(ddx_error, &
+            & "Inconsistent sizes in esp_matvec_wrapper")
+        return
+    end if
+
+    call esp_prec(context%params, context%constants, &
+        & context%workspace, x, y, context%mmax, &
+        & context%eps, rebuild, ddx_error)
+
+end subroutine esp_prec_wrapper
+
 subroutine esp_prec(params, constants, workspace, x, y, mmax, eps, &
         & rebuild, ddx_error)
     implicit none
@@ -351,12 +386,12 @@ subroutine esp_prec(params, constants, workspace, x, y, mmax, eps, &
 end subroutine esp_prec
 
 subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
-        & ddx_error, prec)
+        & maxiter, ddx_error, prec)
     implicit none
     procedure(matvec_interface) :: matvec
     procedure(matvec_interface), optional :: prec
     type(ddx_solver_context_type), intent(inout) :: context
-    integer, intent(in) :: n
+    integer, intent(in) :: n, maxiter
     real(dp), intent(inout) :: x(n)
     real(dp), intent(in) :: rhs(n), tol
     type(ddx_error_type), intent(inout) :: ddx_error
@@ -364,7 +399,7 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
     logical :: do_prec, done
     real(dp), allocatable :: r(:), p(:), r_new(:), p_new(:), x_new(:), &
         & z(:), z_new(:)
-    real(dp) :: norm, alpha, beta
+    real(dp) :: norm, alpha, beta, norm_rhs, den
     integer :: info, it
 
     do_prec = present(prec)
@@ -385,21 +420,27 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         end if
     end if
 
+    norm_rhs = sqrt(dot_product(rhs, rhs))
+
     ! initial r
     ! r = rhs - A x
     call matvec(context, n, x, x_new, ddx_error)
+    if (ddx_error % flag .ne. 0) then
+        call update_error(ddx_error, &
+            & "conjugate_gradient: matvec failed, exiting")
+        return
+    end if
     r(:) = rhs(:) - x_new(:)
 
     ! check if the guess is already good
     norm = sqrt(dot_product(r, r))
-    if (norm.le.tol) then
-        x(:) = x_new(:)
+    if (norm.le.tol*norm_rhs) then
         done = .true.
     end if
 
     ! initial p
     ! p := r
-    ! p := M^-1 r (if preconditioned)
+    ! p := z = M^-1 r (if preconditioned)
     if (do_prec) then
         call prec(context, n, r, z, ddx_error)
         p(:) = z(:)
@@ -414,12 +455,23 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         ! alpha := r^T r / (p^T A p)
         ! alpha := r^T z / (p^T A p) (if preconditioned)
         call matvec(context, n, p, x_new, ddx_error)
+        if (ddx_error % flag .ne. 0) then
+            call update_error(ddx_error, &
+                & "conjugate_gradient: matvec failed, exiting")
+            return
+        end if
         if (do_prec) then
             alpha = dot_product(r, z)
         else
             alpha = dot_product(r, r)
         end if
-        alpha = alpha/dot_product(x_new, p)
+        den = dot_product(x_new, p)
+        if (den.eq.zero) then
+            call update_error(ddx_error, &
+                & "Division by zero in conjugate_gradient")
+            exit
+        end if
+        alpha = alpha/den
 
         ! updates
         ! r_new := r - alpha A p
@@ -429,20 +481,38 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
 
         ! check convergence
         norm = sqrt(dot_product(r_new, r_new))
-        if (norm.le.tol) then
+        if (norm.le.tol*norm_rhs) then
             done = .true.
+            exit
         end if
 
         ! find conjugate step beta
         ! beta := r_new^T r_new / (r^T r)
         ! beta := r_new^T z_new / (r^T z) (if preconditioned)
         if (do_prec) then
-            call prec(context, n, r_new, z, ddx_error)
+            call prec(context, n, r_new, z_new, ddx_error)
+            if (ddx_error % flag .ne. 0) then
+                call update_error(ddx_error, &
+                    & "conjugate_gradient: prec failed, exiting")
+                return
+            end if
             beta = dot_product(r_new, z_new)
-            beta = beta/dot_product(r, z)
+            den = dot_product(r, z)
+            if (den.eq.zero) then
+                call update_error(ddx_error, &
+                    & "Division by zero in conjugate_gradient")
+                exit
+            end if
+            beta = beta/den
         else
             beta = dot_product(r_new, r_new)
-            beta = beta/dot_product(r, r)
+            den = dot_product(r, r)
+            if (den.eq.zero) then
+                call update_error(ddx_error, &
+                    & "Division by zero in conjugate_gradient")
+                exit
+            end if
+            beta = beta/den
         end if
 
         ! update conjugate direction
@@ -460,6 +530,11 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         r(:) = r_new(:)
         x(:) = x_new(:)
         if (do_prec) z(:) = z_new(:)
+
+        if (it.gt.maxiter) then
+            done = .true.
+            call update_error(ddx_error, "CG did not converge")
+        end if
     end do
 
     ! free the temporaries
@@ -477,6 +552,8 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
             return
         end if
     end if
+
+    write(6,*) "Fortran iterations", it
 
 end subroutine conjugate_gradient
 

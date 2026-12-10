@@ -645,7 +645,7 @@ void ddx_esp_prec(const void* ddx, int nmultipoles, int nsph,
 
 void ddx_esp_fit(const void* ddx, int nmultipoles, int nsph, int ncav,
                  const double* phi_cav, double* multipoles, double eps,
-                 int prec, void* error);
+                 int prec, double tol, void* error);
 
 #ifdef __cplusplus
 }
