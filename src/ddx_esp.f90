@@ -51,7 +51,7 @@ subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
     type(ddx_constants_type), intent(in) :: constants
     type(ddx_workspace_type), intent(inout) :: workspace
     integer, intent(in) :: mmax
-    real(dp), intent(out) :: multipoles((mmax+1)**2, params%nsph)
+    real(dp), intent(inout) :: multipoles((mmax+1)**2, params%nsph)
     real(dp), intent(in) :: phi_cav(constants % ncav), eps, tol
     integer, intent(in) :: prec
     type(ddx_error_type), intent(inout) :: ddx_error
@@ -87,7 +87,6 @@ subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
     context % workspace = workspace
     context % mmax = mmax
     context % eps = eps
-    multipoles(:,:) = zero
 
     ! solve the linear system
     if (do_prec) then
@@ -305,7 +304,7 @@ subroutine esp_matvec(params, constants, workspace, &
     end if
 
     do icav = 1, constants % ncav
-        phi_cav(icav) = phi_cav(icav)*constants % ui_cav(icav)
+        phi_cav(icav) = phi_cav(icav)*constants % ui_cav(icav)**2
     end do
 
     call build_adj_phi(params, constants, workspace, phi_cav, &
@@ -397,22 +396,24 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
     type(ddx_error_type), intent(inout) :: ddx_error
 
     logical :: do_prec, done
-    real(dp), allocatable :: r(:), p(:), r_new(:), p_new(:), x_new(:), &
-        & z(:), z_new(:)
-    real(dp) :: norm, alpha, beta, norm_rhs, den
+    real(dp), allocatable :: r(:), p(:), a_x(:), z(:)
+    real(dp) :: norm, alpha, beta, norm_rhs, den, dot_rr, dot_rz, &
+        & dot_pap, dot_rr_new, dot_rz_new
     integer :: info, it
+    real(dp), parameter :: atol = 1d-30
 
     do_prec = present(prec)
     done = .false.
 
-    allocate(r(n), p(n), r_new(n), p_new(n), x_new(n), stat=info)
+    ! allocate the temporaries
+    allocate(r(n), p(n), a_x(n), stat=info)
     if (info .ne. 0) then
         call update_error(ddx_error, &
             & "Allocation failed in conjugate_gradient")
         return
     end if
     if (do_prec) then
-        allocate(z(n), z_new(n), stat=info)
+        allocate(z(n), stat=info)
         if (info .ne. 0) then
             call update_error(ddx_error, &
                 & "Allocation failed in conjugate_gradient")
@@ -420,132 +421,141 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         end if
     end if
 
-    norm_rhs = sqrt(dot_product(rhs, rhs))
-
     ! initial r
     ! r = rhs - A x
-    call matvec(context, n, x, x_new, ddx_error)
+    call matvec(context, n, x, a_x, ddx_error)
     if (ddx_error % flag .ne. 0) then
         call update_error(ddx_error, &
             & "conjugate_gradient: matvec failed, exiting")
         return
     end if
-    r(:) = rhs(:) - x_new(:)
+    r(:) = rhs(:) - a_x(:)
 
     ! check if the guess is already good
-    norm = sqrt(dot_product(r, r))
-    if (norm.le.tol*norm_rhs) then
+    norm_rhs = sqrt(dot_product(rhs, rhs))
+    dot_rr = dot_product(r, r)
+    norm = sqrt(dot_rr)
+    if (norm.le.max(tol*norm_rhs, atol)) then
         done = .true.
     end if
 
-    ! initial p
+    ! initial p, skip if there is no work to do
     ! p := r
     ! p := z = M^-1 r (if preconditioned)
-    if (do_prec) then
-        call prec(context, n, r, z, ddx_error)
-        p(:) = z(:)
-    else
-        p(:) = r(:)
-    end if
-
-    it = 0
-    do while (.not.done)
-        ! find step alpha
-
-        ! alpha := r^T r / (p^T A p)
-        ! alpha := r^T z / (p^T A p) (if preconditioned)
-        call matvec(context, n, p, x_new, ddx_error)
-        if (ddx_error % flag .ne. 0) then
-            call update_error(ddx_error, &
-                & "conjugate_gradient: matvec failed, exiting")
-            return
-        end if
+    if (.not.done) then
         if (do_prec) then
-            alpha = dot_product(r, z)
-        else
-            alpha = dot_product(r, r)
-        end if
-        den = dot_product(x_new, p)
-        if (den.eq.zero) then
-            call update_error(ddx_error, &
-                & "Division by zero in conjugate_gradient")
-            exit
-        end if
-        alpha = alpha/den
-
-        ! updates
-        ! r_new := r - alpha A p
-        r_new(:) = r(:) - alpha*x_new(:)
-        ! x_new := x - alpha p
-        x_new(:) = x(:) + alpha*p(:)
-
-        ! check convergence
-        norm = sqrt(dot_product(r_new, r_new))
-        if (norm.le.tol*norm_rhs) then
-            done = .true.
-            exit
-        end if
-
-        ! find conjugate step beta
-        ! beta := r_new^T r_new / (r^T r)
-        ! beta := r_new^T z_new / (r^T z) (if preconditioned)
-        if (do_prec) then
-            call prec(context, n, r_new, z_new, ddx_error)
+            call prec(context, n, r, z, ddx_error)
             if (ddx_error % flag .ne. 0) then
                 call update_error(ddx_error, &
                     & "conjugate_gradient: prec failed, exiting")
                 return
             end if
-            beta = dot_product(r_new, z_new)
-            den = dot_product(r, z)
-            if (den.eq.zero) then
-                call update_error(ddx_error, &
-                    & "Division by zero in conjugate_gradient")
-                exit
-            end if
-            beta = beta/den
+            p(:) = z(:)
         else
-            beta = dot_product(r_new, r_new)
-            den = dot_product(r, r)
-            if (den.eq.zero) then
-                call update_error(ddx_error, &
-                    & "Division by zero in conjugate_gradient")
-                exit
-            end if
-            beta = beta/den
+            p(:) = r(:)
+        end if
+        if (do_prec) then
+            dot_rz = dot_product(r, z)
+        end if
+    end if
+
+    ! start the iterations
+    it = 0
+    do while (.not.done)
+
+        ! do the matvec product required for the iteration
+        call matvec(context, n, p, a_x, ddx_error)
+        if (ddx_error % flag .ne. 0) then
+            call update_error(ddx_error, &
+                & "conjugate_gradient: matvec failed, exiting")
+            return
         end if
 
-        ! update conjugate direction
+        ! count the iteration
+        it = it + 1
+        if (it.ge.maxiter) then
+            call update_error(ddx_error, "CG did not converge")
+            exit
+        end if
+
+        ! find the step alpha
+        ! alpha := <r, r>/<p, Ap>
+        ! alpha := <r, z>/<p, Ap> (if preconditioned)
+        if (do_prec) then
+            alpha = dot_rz
+        else
+            alpha = dot_rr
+        end if
+        dot_pap = dot_product(a_x, p)
+        ! check if things are good
+        if (.not.(dot_pap.gt.zero)) then
+            call update_error(ddx_error, "<p, Ap> less equal than " // &
+                & "zero (or NaN) in conjugate_gradient")
+            exit
+        end if
+        alpha = alpha/dot_pap
+
+        ! update the direction and the residual
+        ! x_new := x - alpha p
+        ! r_new := r - alpha A p
+        x(:) = x(:) + alpha*p(:)
+        r(:) = r(:) - alpha*a_x(:)
+
+        ! check convergence on <r_new, r_new>
+        dot_rr_new = dot_product(r, r)
+        norm = sqrt(dot_rr_new)
+        if (norm.le.max(tol*norm_rhs, atol)) then
+            done = .true.
+            exit
+        end if
+
+        ! find the conjugate step beta
+        ! beta := <r_new, r_new>/<r, r>
+        ! beta := <r_new, z_new>/<r, z> (if preconditioned)
+        if (do_prec) then
+            call prec(context, n, r, z, ddx_error)
+            if (ddx_error % flag .ne. 0) then
+                call update_error(ddx_error, &
+                    & "conjugate_gradient: prec failed, exiting")
+                return
+            end if
+            dot_rz_new = dot_product(r, z)
+            if (.not.(dot_rz_new.ne.zero)) then
+                call update_error(ddx_error, "<r, z> equal to zero" // &
+                    & " or NaN in conjugate_gradient")
+                exit
+            end if
+            beta = dot_rz_new/dot_rz
+        else
+            beta = dot_rr_new/dot_rr
+        end if
+
+        ! update the conjugate direction
         ! p_new := r_new + beta * p
         ! p_new := z_new + beta * p (if preconditioned)
         if (do_prec) then
-            p_new(:) = z_new(:) + beta*p(:)
+            p(:) = z(:) + beta*p(:)
         else
-            p_new(:) = r_new(:) + beta*p(:)
+            p(:) = r(:) + beta*p(:)
         end if
 
         ! next iteration
-        it = it + 1
-        p(:) = p_new(:)
-        r(:) = r_new(:)
-        x(:) = x_new(:)
-        if (do_prec) z(:) = z_new(:)
-
-        if (it.gt.maxiter) then
-            done = .true.
-            call update_error(ddx_error, "CG did not converge")
+        dot_rr = dot_rr_new
+        if (do_prec) then
+            dot_rz = dot_rz_new
         end if
+
     end do
 
     ! free the temporaries
-    deallocate(r, p, r_new, p_new, x_new, stat=info)
+    deallocate(r, p, a_x, stat=info)
     if (info .ne. 0) then
         call update_error(ddx_error, &
             & "Deallocation failed in conjugate_gradient")
         return
     end if
     if (do_prec) then
-        deallocate(z, z_new, stat=info)
+        deallocate(z, stat=info)
         if (info .ne. 0) then
             call update_error(ddx_error, &
                 & "Deallocation failed in conjugate_gradient")

@@ -4,6 +4,7 @@
 #include <pybind11/numpy.h>
 #include <pybind11/operators.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 #include <string>
 
 #define STRINGIFY(x) #x
@@ -663,7 +664,11 @@ array_f_t esp_prec(std::shared_ptr<Model> model, array_f_t x, double eps, int re
 }
 
 array_f_t esp_fit(std::shared_ptr<Model> model, array_f_t phi_cav, int mmax,
-                  double eps, int prec, double tol) {
+                  double eps, int prec, double tol,
+                  py::object guess_multipoles) {
+
+  int nmultipoles = (mmax+1)*(mmax+1);
+
   if (phi_cav.ndim() != 1 || phi_cav.shape(0) != model->n_cav()) {
     throw py::value_error("'phi_cav' should an (n_cav) sized array");
   }
@@ -674,8 +679,17 @@ array_f_t esp_fit(std::shared_ptr<Model> model, array_f_t phi_cav, int mmax,
     throw py::value_error("'eps' should be positive");
   }
 
-  int nmultipoles = (mmax+1)*(mmax+1);
   array_f_t multipoles({nmultipoles, model->n_spheres()});
+  if (!guess_multipoles.is_none()) {
+    multipoles = guess_multipoles.cast<array_f_t>();
+    if (multipoles.ndim() != 2 || multipoles.shape(0) != nmultipoles ||
+        multipoles.shape(1) != model->n_spheres()) {
+      throw py::value_error("'guess_multipoles' should be an ((mmax+1)**2, n_spheres) sized array");
+    }
+  } else {
+    std::fill(multipoles.mutable_data(),
+              multipoles.mutable_data() + multipoles.size(), 0.0);
+  }
   ddx_esp_fit(model->holder(), nmultipoles,
               multipoles.shape(1), phi_cav.shape(0), phi_cav.data(),
               multipoles.mutable_data(), eps, prec, tol,
@@ -803,7 +817,8 @@ void export_pyddx_classes(py::module& m) {
              "x"_a, "eps"_a = 1e-4, "rebuild"_a = 1)
         .def("esp_fit", &esp_fit,
              "Fit a set of ESP multipoles",
-             "phi_cav"_a, "mmax"_a = 0, "eps"_a=1e-2, "prec"_a=0, "tol"_a=1e-5)
+             "phi_cav"_a, "mmax"_a = 0, "eps"_a=1e-2, "prec"_a=0,
+             "tol"_a=1e-5, "guess"_a=py::none())
 
         ;
 

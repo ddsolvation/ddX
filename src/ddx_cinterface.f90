@@ -1155,7 +1155,7 @@ subroutine ddx_esp_fit(c_ddx, nmultipoles, nsph, ncav, phi_cav, &
     type(c_ptr), intent(in), value :: c_ddx, c_error
     integer(c_int), intent(in), value :: nmultipoles, nsph, ncav, prec
     real(c_double), intent(in) :: phi_cav(ncav)
-    real(c_double), intent(out) :: multipoles(nmultipoles, nsph)
+    real(c_double), intent(inout) :: multipoles(nmultipoles, nsph)
     real(c_double), intent(in), value :: eps, tol
 
     type(ddx_setup_type), pointer :: ddx_model
