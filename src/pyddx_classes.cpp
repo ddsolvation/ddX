@@ -662,6 +662,28 @@ array_f_t esp_prec(std::shared_ptr<Model> model, array_f_t x, double eps, int re
   return y;
 }
 
+array_f_t esp_fit(std::shared_ptr<Model> model, array_f_t phi_cav, int mmax,
+                  double eps, int prec) {
+  if (phi_cav.ndim() != 1 || phi_cav.shape(0) != model->n_cav()) {
+    throw py::value_error("'phi_cav' should an (n_cav) sized array");
+  }
+  if (prec != 0 && prec != 1) {
+    throw py::value_error("'prec' should be either 0 (not preconditioned) or 1 (preconditioned)");
+  }
+  if (eps < 0.0) {
+    throw py::value_error("'eps' should be positive");
+  }
+
+  int nmultipoles = (mmax+1)*(mmax+1);
+  array_f_t multipoles({nmultipoles, model->n_spheres()});
+  ddx_esp_fit(model->holder(), nmultipoles,
+              multipoles.shape(1), phi_cav.shape(0), phi_cav.data(),
+              multipoles.mutable_data(), eps, prec,
+              model->error());
+  model->throw_if_error();
+  return multipoles;
+}
+
 //
 // Python export
 //
@@ -779,6 +801,10 @@ void export_pyddx_classes(py::module& m) {
         .def("esp_prec", &esp_prec,
              "Apply the inverse block preconditioner for the ESP method.",
              "x"_a, "eps"_a = 1e-4, "rebuild"_a = 1)
+        .def("esp_fit", &esp_fit,
+             "Fit a set of ESP multipoles",
+             "phi_cav"_a, "mmax"_a = 0, "eps"_a = 1e-2, "prec"_a = 0)
+
         ;
 
   py::class_<State, std::shared_ptr<State>>(
