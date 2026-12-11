@@ -139,11 +139,13 @@ class Model {
   Model(const Model&)            = delete;
   Model& operator=(const Model&) = delete;
 
-  // Check for errors
-  void throw_if_error() const {
+  // Check for errors, and reset the error, such that python can
+  // capture the exception and then call again ddX in a error free state
+  void throw_if_error() {
     if (ddx_get_error_flag(error()) != 0) {
       char message[2047];
       ddx_get_error_message(error(), message, 2047);
+      ddx_reset_error(error());
       throw std::runtime_error(std::string(message));
     }
   }

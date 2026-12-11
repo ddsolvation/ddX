@@ -45,7 +45,7 @@ end interface
 contains
 
 subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
-        & phi_cav, eps, prec, tol, ddx_error)
+        & phi_cav, eps, do_prec, tol, ddx_error)
     implicit none
     type(ddx_params_type), intent(in) :: params
     type(ddx_constants_type), intent(in) :: constants
@@ -53,16 +53,16 @@ subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
     integer, intent(in) :: mmax
     real(dp), intent(inout) :: multipoles((mmax+1)**2, params%nsph)
     real(dp), intent(in) :: phi_cav(constants % ncav), eps, tol
-    integer, intent(in) :: prec
+    integer, intent(in) :: do_prec
     type(ddx_error_type), intent(inout) :: ddx_error
 
     type(ddx_solver_context_type) :: context
-    logical :: do_prec
     real(dp), allocatable :: tmp_cav(:), rhs(:,:)
     integer :: info, icav, nbasis, n
     integer, parameter :: maxiter = 500
 
-    do_prec = prec.eq.1
+    if (ddx_error % flag.ne.0) return
+
     nbasis = (mmax+1)**2
     n = nbasis * params % nsph
 
@@ -89,13 +89,18 @@ subroutine esp_fit(params, constants, workspace, multipoles, mmax, &
     context % eps = eps
 
     ! solve the linear system
-    if (do_prec) then
-        ! TODO: the preconditioner is global and it is never rebuilt
+    if (do_prec.eq.1) then
+        ! TODO: remove the hack
+        ! the preconditioner is global and it is never rebuilt
         ! in the call to esp_prec, so we need to build it before
         call esp_prec_build(params, constants, workspace, mmax, eps, &
             & ddx_error)
         call conjugate_gradient(esp_matvec_wrapper, context, n, &
             & multipoles, rhs, tol, maxiter, ddx_error, esp_prec_wrapper)
+        ! TODO: remove the hack
+        ! deallocate the global preconditioner to make sure that it is
+        ! reallocated if mmax or other things change
+        deallocate(prec%inverse_block_diagonal)
     else
         call conjugate_gradient(esp_matvec_wrapper, context, n, &
             & multipoles, rhs, tol, maxiter, ddx_error)
@@ -168,6 +173,8 @@ subroutine esp_prec_build(params, constants, workspace, mmax, &
         & v4pi2lp1(:), probe_multipole(:), fmm_work(:)
     external :: dgetrf, dgetri
     real(dp) :: c(3), tmp_phi
+
+    if (ddx_error % flag.ne.0) return
 
     nbasis = (mmax+1)**2
 
@@ -260,6 +267,8 @@ subroutine esp_matvec_wrapper(context, n, x, y, ddx_error)
 
     integer :: nsph, nbasis
 
+    if (ddx_error % flag.ne.0) return
+
     nbasis = (context%mmax+1)**2
     nsph = context%params%nsph
 
@@ -288,6 +297,8 @@ subroutine esp_matvec(params, constants, workspace, &
 
     integer :: icav, info
     real(dp), allocatable :: phi_cav(:)
+
+    if (ddx_error % flag.ne.0) return
 
     allocate(phi_cav(constants % ncav), stat=info)
     if (info .ne. 0) then
@@ -336,6 +347,8 @@ subroutine esp_prec_wrapper(context, n, x, y, ddx_error)
     integer :: nsph, nbasis
     integer, parameter :: rebuild = 0
 
+    if (ddx_error % flag.ne.0) return
+
     nbasis = (context%mmax+1)**2
     nsph = context%params%nsph
 
@@ -365,6 +378,9 @@ subroutine esp_prec(params, constants, workspace, x, y, mmax, eps, &
     type(ddx_error_type), intent(inout) :: ddx_error
 
     integer :: isph, nbasis
+
+    if (ddx_error % flag.ne.0) return
+
     nbasis = (mmax+1)**2
 
     if (rebuild.eq.1) then
@@ -401,6 +417,8 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         & dot_pap, dot_rr_new, dot_rz_new
     integer :: info, it
     real(dp), parameter :: atol = 1d-30
+
+    if (ddx_error % flag.ne.0) return
 
     do_prec = present(prec)
     done = .false.

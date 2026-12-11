@@ -53,6 +53,9 @@ void* ddx_allocate_error();
  * actions if an error is present. */
 int ddx_get_error_flag(const void* error);
 
+/** Reset the ddX error. */
+int ddx_reset_error(void* error);
+
 /** Store the error message corresponding to the most recent error inside the passed
  * char array. at most maxlen characters are copied (so set this to the number of
  * allocated characters in the passed array to avoid a buffer overflow. */

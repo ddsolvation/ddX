@@ -125,6 +125,13 @@ subroutine ddx_get_error_message(c_error, message, maxlen) bind(C)
     enddo
 end
 
+subroutine ddx_reset_error(c_error) bind(C)
+    type(c_ptr), intent(in), value :: c_error
+    type(ddx_error_type), pointer :: ddx_error
+    call c_f_pointer(c_error, ddx_error)
+    call reset_error(ddx_error)
+end
+
 !
 ! Electrostatics container
 !
