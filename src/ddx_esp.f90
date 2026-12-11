@@ -304,7 +304,7 @@ subroutine esp_matvec(params, constants, workspace, &
     end if
 
     do icav = 1, constants % ncav
-        phi_cav(icav) = phi_cav(icav)*constants % ui_cav(icav)**2
+        phi_cav(icav) = phi_cav(icav)*constants % ui_cav(icav)
     end do
 
     call build_adj_phi(params, constants, workspace, phi_cav, &
@@ -563,7 +563,7 @@ subroutine conjugate_gradient(matvec, context, n, x, rhs, tol, &
         end if
     end if
 
-    write(6,*) "Fortran iterations", it
+    write(6,"(A30,I5)") "Fortran iterations:", it
 
 end subroutine conjugate_gradient
 
